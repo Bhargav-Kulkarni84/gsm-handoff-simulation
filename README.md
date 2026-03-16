@@ -6,6 +6,37 @@ based on RSSI signal strength from multiple base stations.
 The system models device mobility, calculates signal strength using a
 path loss model, and performs handoff decisions using a hysteresis algorithm.
 
+## Project Structure
+
+```
+backend
+ ├── services
+ │   ├── analyticsService.js
+ │   ├── historyService.js
+ │   ├── processDevice.js
+ │   └── stateService.js
+ │
+ ├── helpers
+ │   ├── getDistance.js
+ │   ├── getPathLoss.js
+ │   ├── getRSSI.js
+ │   └── getStrongestRSSI.js
+ │
+ ├── locations
+ │   ├── baseStations.js
+ │   └── devices.js
+ │
+ └── history
+     ├── data.json
+     └── deviceState.json
+
+frontend
+ ├── pages
+ ├── components
+ └── services
+
+```
+
 ## Features
 
 - Multi-device mobility simulation
