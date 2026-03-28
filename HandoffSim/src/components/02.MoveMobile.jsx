@@ -1,7 +1,7 @@
- export default function Directions({move}){
+ export default function MoveMobile({move}){
 
     return(
-    <div className="flex flex-col justify-between max-w-40 max-h-40 border rounded-xl text-3xl p-2">
+    <div className="flex flex-col justify-between w-40 h-40 border rounded-full text-3xl p-2 hover:cursor-pointer">
 
             <div className="text-center" onClick={()=> move("N")}>
                 N

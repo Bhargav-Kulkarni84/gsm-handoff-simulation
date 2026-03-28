@@ -9,7 +9,7 @@ function getRadians(degreeVal){
 }
 
 //Function to compute the heaversine distance based on input coordinates.
-function getDistance(device,baseStation){
+function getDistance(coordinates1,coordinates2){
 
     // Radius of earth in Meters
     // const R = 6371000;
@@ -17,14 +17,14 @@ function getDistance(device,baseStation){
     // // Radius of earth in Km
     const R = 6371;
 
-    //Get the Latitude from the devices.
-    let phi1 = getRadians(device.lat);
-    let phi2 = getRadians(baseStation.lat);
+    //Get the Latitude from the devicesCoordinates.
+    let phi1 = getRadians(coordinates1.lat);
+    let phi2 = getRadians(coordinates2.lat);
     const delPhi = phi1-phi2
     
     //Get the Longitude from the devices.
-    let lambda1 = getRadians(device.lng);
-    let lambda2 = getRadians(baseStation.lng);
+    let lambda1 = getRadians(coordinates1.lng);
+    let lambda2 = getRadians(coordinates2.lng);
     const delLambda = lambda1 - lambda2;
 
     //Term by term split of Haversine formulae;

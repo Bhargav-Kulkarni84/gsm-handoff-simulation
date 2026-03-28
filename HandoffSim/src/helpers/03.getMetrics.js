@@ -1,11 +1,11 @@
 //This function computes RSSI corresponding to each base station.
 //Returns final object corresponding to each base station.
 
-import { getDistance } from "./01.getDistance.js";
+import {getDistance } from "./01.getDistance.js";
 import {getPathLoss} from "./02.getPathLoss.js"
 
 import {baseStationsCoordinates } from "../01.basestations/01.baseStationCoordinates.js";
-import {currentMobileCoordinates} from "../02.mobilestation/00.currentMobileCoordinates.js"
+// import {currentMobileCoordinates} from "../02.mobilestation/00.currentMobileCoordinates.js"
 
 //Import Network Parameters
 import {gt,gr} from "../00.parameters/1.GSM/01.antennaGains.js"
@@ -16,7 +16,7 @@ import {f} from "../00.parameters/1.GSM/02.transmissionFrequency.js"
 // then using distance compute path loss
 // then from path loss compute RSSI.
 
-function getRSSI(currentMobileCoordinates){
+function getMetrics(currentMobileCoordinates){
 
     //Create a object corresponding to the current device.
     //Add the device id to it.
@@ -26,24 +26,25 @@ function getRSSI(currentMobileCoordinates){
     for(let i=0; i<baseStationsCoordinates.length; i++){
         
         //Get the coordinates of current base station.
-        let baseStation = baseStationsCoordinates[i];
+        let baseStationCoordinates = baseStationsCoordinates[i];
 
         //Get the distance between device-1 and current base stations.
-        let d = getDistance(currentMobileCoordinates,baseStation);
+        let d = getDistance(currentMobileCoordinates,baseStationCoordinates);
 
         //Compute Path Loss
         let PL = getPathLoss(d,f,gt,gr);
 
         //Get RSSI by 
         //subtracting path loss from the transmitted power .
-        const RSSI = baseStation.tx - PL;
+        const RSSI = baseStationCoordinates.tx - PL;
 
         //Add the entry to the device object.
-        receivedPower[baseStation.id] = {
-            d: d,
-            pl: PL,
+        receivedPower.push({
+            bsCoordinates:baseStationCoordinates,
+            distance: d,
+            pathLoss: PL,
             rssi: RSSI 
-        }
+        })
 
     }
 
@@ -52,6 +53,4 @@ function getRSSI(currentMobileCoordinates){
 
 }
 
-getRSSI(currentMobileCoordinates);
-
-export {getRSSI};
+export {getMetrics};
