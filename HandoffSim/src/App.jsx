@@ -7,6 +7,9 @@ import Metrics from "./components/04.Metrics.jsx"
 import {updateCoordinates} from './02.mobilestation/02.updateCoordinates.js'
 import {startCoordinates} from  "./02.mobilestation/01.startCoordinates.js"
 
+import PositionGraph from "./04.graphs/01.PositionGraph.jsx";
+import { baseStationsCoordinates } from "./01.basestations/01.baseStationCoordinates.js";
+
 export default function App(){
 
   const [coordinates, setCooridinates] = useState(startCoordinates);
@@ -49,9 +52,9 @@ export default function App(){
         <div className="flex flex-cols border-2">
 
         {/* Triangular Graph Representing the mobile station from the 3 base stations */}
-          <div className="bg-slate-200 h-100 w-80">
-            Postion Graph
-          </div>
+          {/* <div className="flex flex-row item-center bg-slate-200 h-100 w-80"> */}
+            <PositionGraph coordinates={coordinates} baseStations={baseStationsCoordinates}/>
+          {/* </div> */}
 
         {/* Movement Options */}
           <div className="flex flex-col items-center h-100 w-70 gap-6">

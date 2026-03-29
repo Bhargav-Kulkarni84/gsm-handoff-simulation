@@ -32,7 +32,7 @@ export default function Metrics ({coordinates}){
             <div>{(metrics[0].rssi).toFixed(2)} dBm</div>
 
            {/* Base Station-2 */}
-            <div>Base Station-1</div>
+            <div>Base Station-2</div>
             <div>{metrics[1].bsCoordinates.lat}</div>
             <div>{metrics[1].bsCoordinates.lng}</div>
             <div>{((metrics[1].distance)*1000).toFixed(2)} m</div>
@@ -40,7 +40,7 @@ export default function Metrics ({coordinates}){
             <div>{(metrics[1].rssi).toFixed(2)} dBm</div>
 
             {/* Base Station-3 */}
-            <div>Base Station-1</div>
+            <div>Base Station-3</div>
             <div>{metrics[2].bsCoordinates.lat}</div>
             <div>{metrics[2].bsCoordinates.lng}</div>
             <div>{((metrics[2].distance)*1000).toFixed(2)} m</div>
