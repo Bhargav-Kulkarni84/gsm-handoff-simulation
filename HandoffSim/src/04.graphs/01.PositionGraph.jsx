@@ -12,7 +12,7 @@ export default function PositionGraph({ coordinates, baseStations }) {
 
   return (
 
-    <svg width={width} height={height} className="bg-slate-200">
+    <svg width={width} height={height} className="bg-slate-100 rounded-xl shadow-inner">
       
         <polygon    
             points={baseStations.map(bsCoordinates => {
@@ -37,10 +37,8 @@ export default function PositionGraph({ coordinates, baseStations }) {
             return(
 
                 <g key={index}>
-
-                    <circle cx={bsX} cy={bsY} r="6" fill="red"/>
-                    <text x={bsX-20} y={bsY-10}> BS-{index+1} </text>
-
+                    <circle cx={bsX} cy={bsY} r="8" fill="#ef4444" />
+                    <text x={bsX - 20} y={bsY - 12} fontSize="12" fill="#111">BS-{index + 1}</text>
                 </g>
 
             )
@@ -50,8 +48,8 @@ export default function PositionGraph({ coordinates, baseStations }) {
       {/* Mobile */}
     
         <g>
-            <circle cx={mobileX} cy={mobileY} r="5" fill="blue"/>
-            <text x={mobileX-5} y={mobileY-10} fontSize="14"> MS </text>
+            <circle cx={mobileX} cy={mobileY} r="7" fill="#3b82f6" />
+            <text x={mobileX - 10} y={mobileY - 12} fontSize="12" fill="#111"> MS </text>
         </g>
 
     </svg>

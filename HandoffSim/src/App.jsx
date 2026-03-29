@@ -37,56 +37,114 @@ export default function App(){
       })
   }
 
-  return(
+  return (
+  <div className="min-h-screen bg-slate-900 text-white p-6">
 
-  <div className="flex flex-col gap-6">
+    {/* Header */}
+    <div className="text-4xl font-bold text-center mb-8 tracking-wide">
+      📡 Mobile Network Analyzer
+    </div>
 
-    {/* Seriving BS Options */}
-      <div className="mt-5 text-3xl text-center p-2">
-        Current Serving Base Station
-      </div>
+    {/* Main Section */}
+    <div className="grid grid-cols-2 gap-8">
 
-    {/* Graph-1 */}
-    <div className="flex flex-rows gap-20 justify-center">
-    
-        <div className="flex flex-cols border-2">
+      {/* LEFT SIDE */}
+      <div className="bg-slate-800 rounded-2xl p-6 shadow-lg">
 
-        {/* Triangular Graph Representing the mobile station from the 3 base stations */}
-          {/* <div className="flex flex-row item-center bg-slate-200 h-100 w-80"> */}
-            <PositionGraph coordinates={coordinates} baseStations={baseStationsCoordinates}/>
-          {/* </div> */}
+        <div className="text-xl font-semibold mb-4 text-center">
+          Serving Area Visualization
+        </div>
 
-        {/* Movement Options */}
-          <div className="flex flex-col items-center h-100 w-70 gap-6">
+        <div className="flex gap-6 justify-center items-center">
 
-            {/*Current Coordinates block */}
-            <div className="">
-                <CurrentMobileCoordinates coordinates={coordinates}/>
-            </div>
-    
-            {/*Movement Option*/}
-              <div>
-                <MoveMobile move={move}/>
-              </div>
+          {/* Graph */}
+          <PositionGraph 
+            coordinates={coordinates} 
+            baseStations={baseStationsCoordinates}
+          />
+
+          {/* Controls */}
+          <div className="flex flex-col gap-6">
+
+            <CurrentMobileCoordinates coordinates={coordinates}/>
+            <MoveMobile move={move}/>
 
           </div>
-        
-        </div>
 
-        {/* Graph-2 */}
-        <div className="bg-slate-200 h-100 w-150">
-          RSSI Graph
         </div>
-      
+      </div>
+
+      {/* RIGHT SIDE */}
+      <div className="bg-slate-800 rounded-2xl p-6 shadow-lg flex items-center justify-center">
+        <div className="text-xl opacity-70">
+          📶 RSSI Graph (Coming Soon)
+        </div>
+      </div>
+
     </div>
 
-    <div>
+    {/* Metrics Section */}
+    <div className="mt-10 bg-slate-800 rounded-2xl p-6 shadow-lg">
+      <div className="text-xl font-semibold mb-4">
+        📊 Signal Metrics
+      </div>
+
       <Metrics coordinates={coordinates}/>
     </div>
+
+  </div>
+);
+
+  // return(
+
+  // <div className="flex flex-col gap-6">
+
+  //   {/* Seriving BS Options */}
+  //     <div className="mt-5 text-3xl text-center p-2">
+  //       Current Serving Base Station
+  //     </div>
+
+  //   {/* Graph-1 */}
+  //   <div className="flex flex-rows gap-20 justify-center">
+    
+  //       <div className="flex flex-cols border-2">
+
+  //       {/* Triangular Graph Representing the mobile station from the 3 base stations */}
+  //         {/* <div className="flex flex-row item-center bg-slate-200 h-100 w-80"> */}
+  //           <PositionGraph coordinates={coordinates} baseStations={baseStationsCoordinates}/>
+  //         {/* </div> */}
+
+  //       {/* Movement Options */}
+  //         <div className="flex flex-col items-center h-100 w-70 gap-6">
+
+  //           {/*Current Coordinates block */}
+  //           <div className="">
+  //               <CurrentMobileCoordinates coordinates={coordinates}/>
+  //           </div>
+    
+  //           {/*Movement Option*/}
+  //             <div>
+  //               <MoveMobile move={move}/>
+  //             </div>
+
+  //         </div>
+        
+  //       </div>
+
+  //       {/* Graph-2 */}
+  //       <div className="bg-slate-200 h-100 w-150">
+  //         RSSI Graph
+  //       </div>
+      
+  //   </div>
+
+  //   <div>
+  //     <Metrics coordinates={coordinates}/>
+  //   </div>
     
 
-    </div>
+  //   </div>
 
-    )
+  //   )
 
 }
