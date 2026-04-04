@@ -2,39 +2,104 @@ import { useState } from "react";
 
 import CurrentMobileCoordinates from "./components/01.CurrentMobileCoordinates.jsx"
 import MoveMobile from "./components/02.MoveMobile.jsx"
-import Metrics from "./components/04.Metrics.jsx"
+import Metrics from "./components/03.Metrics.jsx"
+import HandoffInfo from './components/04.HandoffInfo.jsx'
+import RSSIGraph from "./04.graphs/02.RSSIGraph.jsx";
 
 import {updateCoordinates} from './02.mobilestation/02.updateCoordinates.js'
 import {startCoordinates} from  "./02.mobilestation/01.startCoordinates.js"
+const startRSSIDataPoints = getRSSIDataPoints(0,startCoordinates);
 
 import PositionGraph from "./04.graphs/01.PositionGraph.jsx";
 import { baseStationsCoordinates } from "./01.basestations/01.baseStationCoordinates.js";
+import { getMetrics } from "./helpers/03.getMetrics.js";
+import { getRSSIDataPoints } from "./helpers/04.getRSSIDataPoints.js";
+
+const HYSTERESIS = 2; // dB
 
 export default function App(){
 
   const [coordinates, setCooridinates] = useState(startCoordinates);
+  const [rssiHistory,setRssiHistory] = useState([startRSSIDataPoints]);
+  const [servingBS, setServingBS] = useState("BS1");
+  const [handoffCount, setHandoffCount] = useState(0);
+  const [handoffPoints, setHandoffPoints] = useState([]);
   
   function move (direction){
 
       let step = 0.0001;
 
+      //Update the current coordinates.
       setCooridinates((prev)=>{
+
+          let newCoordinates;
               
           switch(direction){
 
               case "N":
-              return updateCoordinates(prev,step,0);
+              newCoordinates = updateCoordinates(prev,step,0);
+              break;
               
               case "S":
-              return updateCoordinates(prev,-step,0);
+              newCoordinates = updateCoordinates(prev,-step,0);
+              break;
               
               case "E":
-              return updateCoordinates(prev,0,step);
-              
+              newCoordinates = updateCoordinates(prev,0,step);
+              break;
+
               case "W":
-              return updateCoordinates(prev,0,-step);
+              newCoordinates = updateCoordinates(prev,0,-step);
+              break;
           }
+
+           //Push the changes to new RSSI History.
+          setRssiHistory((prevRssi)=>
+            {
+              const newPoints = getRSSIDataPoints(prevRssi.length,newCoordinates);
+
+              const updated = [...prevRssi,newPoints];
+
+                // if (updated.length > 50) updated.shift();
+                return updated;
+
+            }
+          );
+
+          //Calculation For best base station
+          const metrics = getMetrics(newCoordinates);
+
+          // Find max RSSI BS
+          let bestBS = "BS1";
+          let maxRSSI = metrics[0].rssi;
+
+          for (let i = 1; i < metrics.length; i++) {
+            if (metrics[i].rssi > maxRSSI + HYSTERESIS){
+              maxRSSI = metrics[i].rssi;
+              bestBS = `BS${i + 1}`;
+            }
+          }
+
+          //Update Serving Base Station based on rssi
+          setServingBS((prevBS) => {
+            if (prevBS !== bestBS) {
+              setHandoffCount((count) => count + 1);
+              return bestBS;
+            }
+            return prevBS;
+          });
+          
+          // Store handoff location
+          setHandoffPoints((prevPoints) => [
+            ...prevPoints,
+            newCoordinates
+          ]);
+
+          return newCoordinates;
+
       })
+
+     
   }
 
   return (
@@ -61,7 +126,9 @@ export default function App(){
           <PositionGraph 
             coordinates={coordinates} 
             baseStations={baseStationsCoordinates}
+            handoffPoints={handoffPoints}
           />
+
 
           {/* Controls */}
           <div className="flex flex-col gap-6">
@@ -72,14 +139,18 @@ export default function App(){
           </div>
 
         </div>
+
+        <div className="w-full text-center border border-white-2 p-2 m-4">
+          <HandoffInfo servingBS={servingBS} handoffCount={handoffCount} />
+        </div>
+
       </div>
 
       {/* RIGHT SIDE */}
-      <div className="bg-slate-800 rounded-2xl p-6 shadow-lg flex items-center justify-center">
-        <div className="text-xl opacity-70">
-          📶 RSSI Graph (Coming Soon)
-        </div>
-      </div>
+     <div className="bg-slate-800 rounded-2xl p-6 shadow-lg flex flex-col items-center justify-center gap-4">
+        <div className="text-xl mb-4">📶 RSSI Graph</div>
+        <RSSIGraph rssiHistory={rssiHistory}/>
+     </div>
 
     </div>
 

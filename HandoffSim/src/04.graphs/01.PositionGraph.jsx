@@ -1,6 +1,6 @@
 import { getGraphCoordinates } from "../helpers/07.getGraphCoordinates.js";
 
-export default function PositionGraph({ coordinates, baseStations }) {
+export default function PositionGraph({ coordinates, baseStations, handoffPoints }) {
     
     const width = 400;
     const height = 400;
@@ -44,6 +44,8 @@ export default function PositionGraph({ coordinates, baseStations }) {
             )
 
         })}
+        
+
 
       {/* Mobile */}
     
