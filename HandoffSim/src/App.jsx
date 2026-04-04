@@ -15,7 +15,6 @@ import { baseStationsCoordinates } from "./01.basestations/01.baseStationCoordin
 import { getMetrics } from "./helpers/03.getMetrics.js";
 import { getRSSIDataPoints } from "./helpers/04.getRSSIDataPoints.js";
 
-const HYSTERESIS = 2; // dB
 
 export default function App(){
 
@@ -24,82 +23,95 @@ export default function App(){
   const [servingBS, setServingBS] = useState("BS1");
   const [handoffCount, setHandoffCount] = useState(0);
   const [handoffPoints, setHandoffPoints] = useState([]);
+  const [handoffTimes, setHandoffTimes] = useState([]);
   
-  function move (direction){
+  function move(direction) {
 
-      let step = 0.0001;
+    let step = 0.0001;
 
-      //Update the current coordinates.
-      setCooridinates((prev)=>{
+    setCooridinates((prev) => {
 
-          let newCoordinates;
-              
-          switch(direction){
+      let newCoordinates;
 
-              case "N":
-              newCoordinates = updateCoordinates(prev,step,0);
-              break;
-              
-              case "S":
-              newCoordinates = updateCoordinates(prev,-step,0);
-              break;
-              
-              case "E":
-              newCoordinates = updateCoordinates(prev,0,step);
-              break;
+      switch(direction){
+        case "N":
+          newCoordinates = updateCoordinates(prev, step, 0);
+          break;
+        case "S":
+          newCoordinates = updateCoordinates(prev, -step, 0);
+          break;
+        case "E":
+          newCoordinates = updateCoordinates(prev, 0, step);
+          break;
+        case "W":
+          newCoordinates = updateCoordinates(prev, 0, -step);
+          break;
+      }
 
-              case "W":
-              newCoordinates = updateCoordinates(prev,0,-step);
-              break;
+      // RSSI HISTORY
+      setRssiHistory((prevRssi) => {
+        const newPoints = getRSSIDataPoints(prevRssi.length, newCoordinates);
+        return [...prevRssi, newPoints];
+      });
+
+      //METRICS
+      const metrics = getMetrics(newCoordinates);
+
+      // FIND BEST BS
+      let bestBS = "BS1";
+      let maxRSSI = metrics[0].rssi;
+
+      for (let i = 1; i < metrics.length; i++) {
+        if (metrics[i].rssi > maxRSSI) {
+          maxRSSI = metrics[i].rssi;
+          bestBS = `BS${i + 1}`;
+        }
+      }
+
+      //HANDOFF LOGIC
+      const HYSTERESIS = 2;
+
+      const prevIndex = parseInt(servingBS.replace("BS","")) - 1;
+      const prevRSSI = metrics[prevIndex].rssi;
+
+      const bestIndex = parseInt(bestBS.replace("BS","")) - 1;
+      const bestRSSI = metrics[bestIndex].rssi;
+
+      let newServingBS = servingBS;
+
+      if (
+        servingBS !== bestBS &&
+        (bestRSSI > prevRSSI + HYSTERESIS)
+      ) {
+
+        newServingBS = bestBS;
+
+        // Increment counter
+        setHandoffCount((count) => count + 1);
+
+        setHandoffTimes((prev) => [...prev, rssiHistory.length]);
+
+        // Store point (avoid duplicates)
+        setHandoffPoints((prevPoints) => {
+          if (prevPoints.length > 0) {
+            const last = prevPoints[prevPoints.length - 1];
+
+            if (
+              last.lat === newCoordinates.lat &&
+              last.lng === newCoordinates.lng
+            ) {
+              return prevPoints;
+            }
           }
+          return [...prevPoints, newCoordinates];
+        });
+      }
 
-           //Push the changes to new RSSI History.
-          setRssiHistory((prevRssi)=>
-            {
-              const newPoints = getRSSIDataPoints(prevRssi.length,newCoordinates);
+      // UPDATE SERVING BS
+      setServingBS(newServingBS);
 
-              const updated = [...prevRssi,newPoints];
-
-                // if (updated.length > 50) updated.shift();
-                return updated;
-
-            }
-          );
-
-          //Calculation For best base station
-          const metrics = getMetrics(newCoordinates);
-
-          // Find max RSSI BS
-          let bestBS = "BS1";
-          let maxRSSI = metrics[0].rssi;
-
-          for (let i = 1; i < metrics.length; i++) {
-            if (metrics[i].rssi > maxRSSI + HYSTERESIS){
-              maxRSSI = metrics[i].rssi;
-              bestBS = `BS${i + 1}`;
-            }
-          }
-
-          //Update Serving Base Station based on rssi
-          setServingBS((prevBS) => {
-            if (prevBS !== bestBS) {
-              setHandoffCount((count) => count + 1);
-              return bestBS;
-            }
-            return prevBS;
-          });
-          
-          // Store handoff location
-          setHandoffPoints((prevPoints) => [
-            ...prevPoints,
-            newCoordinates
-          ]);
-
-          return newCoordinates;
-
-      })
-
-     
+      return newCoordinates;
+    });
   }
 
   return (
@@ -149,7 +161,7 @@ export default function App(){
       {/* RIGHT SIDE */}
      <div className="bg-slate-800 rounded-2xl p-6 shadow-lg flex flex-col items-center justify-center gap-4">
         <div className="text-xl mb-4">📶 RSSI Graph</div>
-        <RSSIGraph rssiHistory={rssiHistory}/>
+        <RSSIGraph rssiHistory={rssiHistory}  handoffTimes={handoffTimes}/>
      </div>
 
     </div>

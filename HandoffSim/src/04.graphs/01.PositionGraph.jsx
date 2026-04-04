@@ -46,6 +46,20 @@ export default function PositionGraph({ coordinates, baseStations, handoffPoints
         })}
         
 
+        {/* Handoff Points */}
+        {handoffPoints?.map((point, index) => {
+            
+            const pt = getGraphCoordinates(width, height, padding, point);
+
+            return (
+                <g key={index}>
+                    <circle cx={pt.x} cy={pt.y} r="10" fill="red" opacity="0.2" />
+                    <circle cx={pt.x} cy={pt.y} r="5" fill="red" stroke="black" strokeWidth="1" />
+                    <text x={pt.x + 6} y={pt.y - 6} fontSize="10" fill="red">H</text>
+                </g>
+            );
+        })}
+
 
       {/* Mobile */}
     
