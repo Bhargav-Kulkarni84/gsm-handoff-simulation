@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState,useEffect } from "react";
+import axios from 'axios';
 
 import CurrentMobileCoordinates from "./components/01.CurrentMobileCoordinates.jsx"
 import MoveMobile from "./components/02.MoveMobile.jsx"
@@ -19,88 +20,145 @@ const HYSTERESIS = 2; // dB
 
 export default function App(){
 
-  const [coordinates, setCooridinates] = useState(startCoordinates);
+  const [coordinates, setCoordinates] = useState(startCoordinates);
   const [rssiHistory,setRssiHistory] = useState([startRSSIDataPoints]);
   const [servingBS, setServingBS] = useState("BS1");
   const [handoffCount, setHandoffCount] = useState(0);
   const [handoffPoints, setHandoffPoints] = useState([]);
   
-  function move (direction){
+  useEffect(() => {
 
-      let step = 0.0001;
+    const interval = setInterval(async () => {
 
-      //Update the current coordinates.
-      setCooridinates((prev)=>{
+      const res = await axios.get("http://localhost:3001/coords");
+      const data = res.data;
+      const newCoordinates = data.json();
 
-          let newCoordinates;
+      // Update to new coordinates.
+      setCoordinates(newCoordinates);
+
+      // Update RSSI history.
+      setRssiHistory((prevRssi) => {
+        const newPoints = getRSSIDataPoints(prevRssi.length, newCoordinates);
+        return [...prevRssi, newPoints];
+      });
+
+      // Compute Metrics.
+      const metrics = getMetrics(newCoordinates);
+
+      // Get Best BS cooresponding to new coordinates.
+      let bestBS = "BS1";
+      let maxRSSI = metrics[0].rssi;
+
+      for (let i = 1; i < metrics.length; i++) {
+        if (metrics[i].rssi > maxRSSI) {
+          maxRSSI = metrics[i].rssi;
+          bestBS = `BS${i + 1}`;
+        }
+      }
+
+      // HANDOFF Logic
+      const prevIndex = parseInt(servingBS.replace("BS","")) - 1;
+      const prevRSSI = metrics[prevIndex].rssi;
+
+      const bestIndex = parseInt(bestBS.replace("BS","")) - 1;
+      const bestRSSI = metrics[bestIndex].rssi;
+
+      let newServingBS = servingBS;
+      
+      //If handoff occured
+      //Increase handoff point
+      //Save handoff point
+      //Update serving base station.
+      if (servingBS !== bestBS && (bestRSSI > prevRSSI + HYSTERESIS)){
+        newServingBS = bestBS;
+        setHandoffCount((count) => count + 1);
+        setHandoffPoints((prev) => [...prev, newCoordinates]);
+        setServingBS(newServingBS);
+      }
+
+    }, 500);
+
+    return () => clearInterval(interval);
+
+  }, [servingBS]);
+
+  // function move (direction){
+
+  //     let step = 0.0001;
+
+  //     //Update the current coordinates.
+  //     setCoordinates((prev)=>{
+
+  //         let newCoordinates;
               
-          switch(direction){
+  //         switch(direction){
 
-              case "N":
-              newCoordinates = updateCoordinates(prev,step,0);
-              break;
+  //             case "N":
+  //             newCoordinates = updateCoordinates(prev,step,0);
+  //             break;
               
-              case "S":
-              newCoordinates = updateCoordinates(prev,-step,0);
-              break;
+  //             case "S":
+  //             newCoordinates = updateCoordinates(prev,-step,0);
+  //             break;
               
-              case "E":
-              newCoordinates = updateCoordinates(prev,0,step);
-              break;
+  //             case "E":
+  //             newCoordinates = updateCoordinates(prev,0,step);
+  //             break;
 
-              case "W":
-              newCoordinates = updateCoordinates(prev,0,-step);
-              break;
-          }
+  //             case "W":
+  //             newCoordinates = updateCoordinates(prev,0,-step);
+  //             break;
+  //         }
 
-           //Push the changes to new RSSI History.
-          setRssiHistory((prevRssi)=>
-            {
-              const newPoints = getRSSIDataPoints(prevRssi.length,newCoordinates);
+  //         //Push the changes to new RSSI History.
+  //         setRssiHistory((prevRssi)=>
+  //           {
+  //             const newPoints = getRSSIDataPoints(prevRssi.length,newCoordinates);
 
-              const updated = [...prevRssi,newPoints];
+  //             const updated = [...prevRssi,newPoints];
 
-                // if (updated.length > 50) updated.shift();
-                return updated;
+  //               // if (updated.length > 50) updated.shift();
+  //               return updated;
 
-            }
-          );
+  //           }
+  //         );
 
-          //Calculation For best base station
-          const metrics = getMetrics(newCoordinates);
+  //         //Calculation For best base station
+  //         const metrics = getMetrics(newCoordinates);
 
-          // Find max RSSI BS
-          let bestBS = "BS1";
-          let maxRSSI = metrics[0].rssi;
+  //         // Find max RSSI BS
+  //         let bestBS = "BS1";
+  //         let maxRSSI = metrics[0].rssi;
 
-          for (let i = 1; i < metrics.length; i++) {
-            if (metrics[i].rssi > maxRSSI + HYSTERESIS){
-              maxRSSI = metrics[i].rssi;
-              bestBS = `BS${i + 1}`;
-            }
-          }
+  //         for (let i = 1; i < metrics.length; i++) {
+  //           if (metrics[i].rssi > maxRSSI + HYSTERESIS){
+  //             maxRSSI = metrics[i].rssi;
+  //             bestBS = `BS${i + 1}`;
+  //           }
+  //         }
 
-          //Update Serving Base Station based on rssi
-          setServingBS((prevBS) => {
-            if (prevBS !== bestBS) {
-              setHandoffCount((count) => count + 1);
-              return bestBS;
-            }
-            return prevBS;
-          });
+  //         //Update Serving Base Station based on rssi
+  //         setServingBS((prevBS) => {
+  //           if (prevBS !== bestBS) {
+  //             setHandoffCount((count) => count + 1);
+  //             return bestBS;
+  //           }
+  //           return prevBS;
+  //         });
           
-          // Store handoff location
-          setHandoffPoints((prevPoints) => [
-            ...prevPoints,
-            newCoordinates
-          ]);
+  //         // Store handoff location
+  //         setHandoffPoints((prevPoints) => [
+  //           ...prevPoints,
+  //           newCoordinates
+  //         ]);
 
-          return newCoordinates;
+  //         return newCoordinates;
 
-      })
+  //     })
 
      
-  }
+  // }
 
   return (
   <div className="min-h-screen bg-slate-900 text-white p-6">
@@ -134,7 +192,7 @@ export default function App(){
           <div className="flex flex-col gap-6">
 
             <CurrentMobileCoordinates coordinates={coordinates}/>
-            <MoveMobile move={move}/>
+            {/* <MoveMobile move={move}/> */}
 
           </div>
 
