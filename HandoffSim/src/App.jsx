@@ -83,89 +83,12 @@ export default function App(){
 
   }, [servingBS]);
 
-  // function move (direction){
-
-  //     let step = 0.0001;
-
-  //     //Update the current coordinates.
-  //     setCoordinates((prev)=>{
-
-  //         let newCoordinates;
-              
-  //         switch(direction){
-
-  //             case "N":
-  //             newCoordinates = updateCoordinates(prev,step,0);
-  //             break;
-              
-  //             case "S":
-  //             newCoordinates = updateCoordinates(prev,-step,0);
-  //             break;
-              
-  //             case "E":
-  //             newCoordinates = updateCoordinates(prev,0,step);
-  //             break;
-
-  //             case "W":
-  //             newCoordinates = updateCoordinates(prev,0,-step);
-  //             break;
-  //         }
-
-  //         //Push the changes to new RSSI History.
-  //         setRssiHistory((prevRssi)=>
-  //           {
-  //             const newPoints = getRSSIDataPoints(prevRssi.length,newCoordinates);
-
-  //             const updated = [...prevRssi,newPoints];
-
-  //               // if (updated.length > 50) updated.shift();
-  //               return updated;
-
-  //           }
-  //         );
-
-  //         //Calculation For best base station
-  //         const metrics = getMetrics(newCoordinates);
-
-  //         // Find max RSSI BS
-  //         let bestBS = "BS1";
-  //         let maxRSSI = metrics[0].rssi;
-
-  //         for (let i = 1; i < metrics.length; i++) {
-  //           if (metrics[i].rssi > maxRSSI + HYSTERESIS){
-  //             maxRSSI = metrics[i].rssi;
-  //             bestBS = `BS${i + 1}`;
-  //           }
-  //         }
-
-  //         //Update Serving Base Station based on rssi
-  //         setServingBS((prevBS) => {
-  //           if (prevBS !== bestBS) {
-  //             setHandoffCount((count) => count + 1);
-  //             return bestBS;
-  //           }
-  //           return prevBS;
-  //         });
-          
-  //         // Store handoff location
-  //         setHandoffPoints((prevPoints) => [
-  //           ...prevPoints,
-  //           newCoordinates
-  //         ]);
-
-  //         return newCoordinates;
-
-  //     })
-
-     
-  // }
-
   return (
   <div className="min-h-screen bg-slate-900 text-white p-6">
 
     {/* Header */}
     <div className="text-4xl font-bold text-center mb-8 tracking-wide">
-      📡 Mobile Network Analyzer
+      Mobile Network Analyzer
     </div>
 
     {/* Main Section */}
@@ -206,7 +129,7 @@ export default function App(){
 
       {/* RIGHT SIDE */}
      <div className="bg-slate-800 rounded-2xl p-6 shadow-lg flex flex-col items-center justify-center gap-4">
-        <div className="text-xl mb-4">📶 RSSI Graph</div>
+        <div className="text-xl mb-4 border-b white">RSSI Graph</div>
         <RSSIGraph rssiHistory={rssiHistory}/>
      </div>
 
@@ -215,7 +138,7 @@ export default function App(){
     {/* Metrics Section */}
     <div className="mt-10 bg-slate-800 rounded-2xl p-6 shadow-lg">
       <div className="text-xl font-semibold mb-4">
-        📊 Signal Metrics
+        Signal Metrics
       </div>
 
       <Metrics coordinates={coordinates}/>
@@ -223,57 +146,5 @@ export default function App(){
 
   </div>
 );
-
-  // return(
-
-  // <div className="flex flex-col gap-6">
-
-  //   {/* Seriving BS Options */}
-  //     <div className="mt-5 text-3xl text-center p-2">
-  //       Current Serving Base Station
-  //     </div>
-
-  //   {/* Graph-1 */}
-  //   <div className="flex flex-rows gap-20 justify-center">
-    
-  //       <div className="flex flex-cols border-2">
-
-  //       {/* Triangular Graph Representing the mobile station from the 3 base stations */}
-  //         {/* <div className="flex flex-row item-center bg-slate-200 h-100 w-80"> */}
-  //           <PositionGraph coordinates={coordinates} baseStations={baseStationsCoordinates}/>
-  //         {/* </div> */}
-
-  //       {/* Movement Options */}
-  //         <div className="flex flex-col items-center h-100 w-70 gap-6">
-
-  //           {/*Current Coordinates block */}
-  //           <div className="">
-  //               <CurrentMobileCoordinates coordinates={coordinates}/>
-  //           </div>
-    
-  //           {/*Movement Option*/}
-  //             <div>
-  //               <MoveMobile move={move}/>
-  //             </div>
-
-  //         </div>
-        
-  //       </div>
-
-  //       {/* Graph-2 */}
-  //       <div className="bg-slate-200 h-100 w-150">
-  //         RSSI Graph
-  //       </div>
-      
-  //   </div>
-
-  //   <div>
-  //     <Metrics coordinates={coordinates}/>
-  //   </div>
-    
-
-  //   </div>
-
-  //   )
 
 }
