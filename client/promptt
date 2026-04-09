@@ -1,0 +1,1605 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file           : main.c
+  * @brief          : Main program body
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+/* Includes ------------------------------------------------------------------*/
+#include "main.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+/* USER CODE END Includes */
+
+/* Private typedef -----------------------------------------------------------*/
+/* USER CODE BEGIN PTD */
+
+/* USER CODE END PTD */
+
+/* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
+
+/* USER CODE END PD */
+
+/* Private macro -------------------------------------------------------------*/
+/* USER CODE BEGIN PM */
+
+/* USER CODE END PM */
+
+/* Private variables ---------------------------------------------------------*/
+TIM_HandleTypeDef htim2;
+
+UART_HandleTypeDef huart2;
+
+/* USER CODE BEGIN PV */
+
+#define NUM_BS 3
+
+typedef struct {
+    char id[5];
+    float lat;
+    float lng;
+    float tx;
+} BaseStation;
+
+BaseStation bs[NUM_BS] = {
+    {"BS1", 12.8500, 80.1500, 30},
+    {"BS2", 12.8400, 80.1600, 30},
+    {"BS3", 12.8350, 80.1450, 30}
+};
+
+
+/* USER CODE END PV */
+
+#define PL0 40.0   // reference path loss
+#define N   3.0    // environment factor
+#define EARTH_RADIUS 6371000.0
+
+/* Private function prototypes -----------------------------------------------*/
+void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_TIM2_Init(void);
+static void MX_USART2_UART_Init(void);
+/* USER CODE BEGIN PFP */
+
+/* USER CODE END PFP */
+
+/* Private user code ---------------------------------------------------------*/
+/* USER CODE BEGIN 0 */
+
+/* USER CODE END 0 */
+
+/**
+  * @brief  The application entry point.
+  * @retval int
+  */
+
+char key;
+float lat = 12.8447;
+float lng = 80.1523;
+
+uint8_t send_flag = 0;
+
+float toRad(float deg) {
+    return deg * M_PI / 180.0;
+}
+
+float calculate_distance(float lat1, float lon1, float lat2, float lon2) {
+
+    float dLat = toRad(lat2 - lat1);
+    float dLon = toRad(lon2 - lon1);
+
+    float a = sin(dLat/2) * sin(dLat/2) +
+              cos(toRad(lat1)) * cos(toRad(lat2)) *
+              sin(dLon/2) * sin(dLon/2);
+
+    float c = 2 * atan2(sqrt(a), sqrt(1-a));
+
+    return EARTH_RADIUS * c; // meters
+}
+
+void compute_and_send_metrics()
+{
+    char buffer[200];
+
+    for(int i = 0; i < NUM_BS; i++)
+    {
+        float d = calculate_distance(lat, lng, bs[i].lat, bs[i].lng);
+
+        if(d < 1) d = 1; // avoid log(0)
+
+        float pathloss = PL0 + 10 * N * log10(d);
+        float rssi = bs[i].tx - pathloss;
+
+        sprintf(buffer,
+            "%s,Dist:%.2f,PL:%.2f,RSSI:%.2f\\r\\n",
+            bs[i].id, d, pathloss, rssi
+        );
+
+        HAL_UART_Transmit(&huart2, (uint8_t*)buffer, strlen(buffer), 100);
+    }
+}
+
+char scan_keypad_row()
+{
+    uint16_t row_pins[4] = {GPIO_PIN_0, GPIO_PIN_1, GPIO_PIN_2, GPIO_PIN_3};
+    uint16_t col_pins[3] = {GPIO_PIN_4, GPIO_PIN_5, GPIO_PIN_6};
+
+    for(int i = 0; i < 4; i++)
+    {
+        // Set all rows HIGH
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_3, GPIO_PIN_SET);
+
+        // Activate one row
+        HAL_GPIO_WritePin(GPIOC, row_pins[i], GPIO_PIN_RESET);
+        HAL_Delay(1);
+
+        for(int j = 0; j < 3; j++)
+        {
+            if(HAL_GPIO_ReadPin(GPIOC, col_pins[j]) == GPIO_PIN_RESET)
+            {
+                HAL_Delay(200); // debounce
+
+                // Return direction based on ROW
+                switch(i)
+                {
+                    case 0: return 'N'; // Row 1
+                    case 1: return 'S'; // Row 2
+                    case 2: return 'E'; // Row 3
+                    case 3: return 'W'; // Row 4
+                }
+            }
+        }
+    }
+
+    return 0;
+}
+
+void update_position(char dir)
+{
+    float step = 0.0001;
+
+    switch(dir)
+    {
+        case 'N': lat += step; break;
+        case 'S': lat -= step; break;
+        case 'E': lng += step; break;
+        case 'W': lng -= step; break;
+    }
+}
+
+void send_data()
+{
+    char buffer[200];
+
+    // START MARKER
+    sprintf(buffer, "DATA\\r\\n");
+    HAL_UART_Transmit(&huart2, (uint8_t*)buffer, strlen(buffer), 100);
+
+    // Send coordinates
+    sprintf(buffer, "LAT:%.6f,LNG:%.6f\\r\\n", lat, lng);
+    HAL_UART_Transmit(&huart2, (uint8_t*)buffer, strlen(buffer), 100);
+
+    // Send base station metrics
+    for(int i = 0; i < NUM_BS; i++)
+    {
+        float d = calculate_distance(lat, lng, bs[i].lat, bs[i].lng);
+        if(d < 1) d = 1;
+
+        float pathloss = PL0 + 10 * N * log10(d);
+        float rssi = bs[i].tx - pathloss;
+
+        sprintf(buffer,
+            "%s,Dist:%.2f,PL:%.2f,RSSI:%.2f\\r\\n",
+            bs[i].id, d, pathloss, rssi
+        );
+
+        HAL_UART_Transmit(&huart2, (uint8_t*)buffer, strlen(buffer), 100);
+    }
+
+    // END MARKER
+    sprintf(buffer, "END\\r\\n");
+    HAL_UART_Transmit(&huart2, (uint8_t*)buffer, strlen(buffer), 100);
+}
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    if(htim->Instance == TIM2)
+    {
+        send_flag = 1;
+    }
+}
+
+int main(void)
+{
+  /* USER CODE BEGIN 1 */
+
+  /* USER CODE END 1 */
+
+  /* MCU Configuration--------------------------------------------------------*/
+
+  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
+  HAL_Init();
+
+  /* USER CODE BEGIN Init */
+
+  /* USER CODE END Init */
+
+  /* Configure the system clock */
+  SystemClock_Config();
+
+  /* USER CODE BEGIN SysInit */
+
+  /* USER CODE END SysInit */
+
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
+  MX_TIM2_Init();
+  MX_USART2_UART_Init();
+  HAL_TIM_Base_Start_IT(&htim2);
+  /* USER CODE BEGIN 2 */
+
+  /* USER CODE END 2 */
+
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+
+  while (1)
+  {
+	  char dir = scan_keypad_row();
+
+	  if(dir)
+	  {
+//		  char msg[20];
+//		  sprintf(msg, "DIR: %c\\r\\n", dir);
+//		  HAL_UART_Transmit(&huart2, (uint8_t*)msg, strlen(msg), 100);
+	      update_position(dir);
+	  }
+
+      if(send_flag)
+      {
+          send_data();
+          send_flag = 0;
+      }
+  }
+
+  /* USER CODE END 3 */
+}
+
+/**
+  * @brief System Clock Configuration
+  * @retval None
+  */
+void SystemClock_Config(void)
+{
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+
+  /** Configure the main internal regulator output voltage
+  */
+  __HAL_RCC_PWR_CLK_ENABLE();
+  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/**
+  * @brief TIM2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM2_Init(void)
+{
+
+  /* USER CODE BEGIN TIM2_Init 0 */
+
+  /* USER CODE END TIM2_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM2_Init 1 */
+
+  /* USER CODE END TIM2_Init 1 */
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 16000 - 1;
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 100 - 1;
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM2_Init 2 */
+
+  /* USER CODE END TIM2_Init 2 */
+
+}
+
+/**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 9600;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
+  * @brief GPIO Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_GPIO_Init(void)
+{
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
+/* USER CODE BEGIN MX_GPIO_Init_1 */
+/* USER CODE END MX_GPIO_Init_1 */
+
+  /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_3, GPIO_PIN_RESET);
+
+  /*Configure GPIO pins : PC0 PC1 PC2 PC3 */
+  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_3;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : PC4 PC5 PC6 */
+  GPIO_InitStruct.Pin = GPIO_PIN_4|GPIO_PIN_5|GPIO_PIN_6;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+/* USER CODE BEGIN MX_GPIO_Init_2 */
+/* USER CODE END MX_GPIO_Init_2 */
+}
+
+/* USER CODE BEGIN 4 */
+
+/* USER CODE END 4 */
+
+/**
+  * @brief  This function is executed in case of error occurrence.
+  * @retval None
+  */
+void Error_Handler(void)
+{
+  /* USER CODE BEGIN Error_Handler_Debug */
+  /* User can add his own implementation to report the HAL error return state */
+  __disable_irq();
+  while (1)
+  {
+  }
+  /* USER CODE END Error_Handler_Debug */
+}
+
+#ifdef  USE_FULL_ASSERT
+/**
+  * @brief  Reports the name of the source file and the source line number
+  *         where the assert_param error has occurred.
+  * @param  file: pointer to the source file name
+  * @param  line: assert_param error line source number
+  * @retval None
+  */
+void assert_failed(uint8_t *file, uint32_t line)
+{
+  /* USER CODE BEGIN 6 */
+  /* User can add his own implementation to report the file name and line number,
+     ex: printf("Wrong parameters value: file %s on line %d\\r\\n", file, line) */
+  /* USER CODE END 6 */
+}
+#endif /* USE_FULL_ASSERT */
+
+import { useState, useEffect } from "react";
+
+
+import CurrentMobileCoordinates from "./components/01.CurrentMobileCoordinates.jsx"
+import MoveMobile from "./components/02.MoveMobile.jsx"
+import Metrics from "./components/03.Metrics.jsx"
+import HandoffInfo from './components/04.HandoffInfo.jsx'
+import RSSIGraph from "./04.graphs/02.RSSIGraph.jsx";
+
+
+import {updateCoordinates} from './02.mobilestation/02.updateCoordinates.js'
+import {startCoordinates} from  "./02.mobilestation/01.startCoordinates.js"
+const startRSSIDataPoints = getRSSIDataPoints(0,startCoordinates);
+
+
+import PositionGraph from "./04.graphs/01.PositionGraph.jsx";
+import { baseStationsCoordinates } from "./01.basestations/01.baseStationCoordinates.js";
+import { getMetrics } from "./helpers/03.getMetrics.js";
+import { getRSSIDataPoints } from "./helpers/04.getRSSIDataPoints.js";
+
+
+import axios from 'axios';
+
+
+
+export default function App(){
+
+
+  const [coordinates, setCooridinates] = useState(startCoordinates);
+  const [rssiHistory,setRssiHistory] = useState([startRSSIDataPoints]);
+  const [servingBS, setServingBS] = useState("BS1");
+  const [handoffCount, setHandoffCount] = useState(0);
+  const [handoffPoints, setHandoffPoints] = useState([]);
+  const [handoffTimes, setHandoffTimes] = useState([]);
+  
+  function move(direction) {
+
+
+    let step = 0.0001;
+
+
+    setCooridinates((prev) => {
+
+
+      let newCoordinates;
+
+
+      switch(direction){
+        case "N":
+          newCoordinates = updateCoordinates(prev, step, 0);
+          break;
+        case "S":
+          newCoordinates = updateCoordinates(prev, -step, 0);
+          break;
+        case "E":
+          newCoordinates = updateCoordinates(prev, 0, step);
+          break;
+        case "W":
+          newCoordinates = updateCoordinates(prev, 0, -step);
+          break;
+      }
+
+
+      // RSSI HISTORY
+      setRssiHistory((prevRssi) => {
+        const newPoints = getRSSIDataPoints(prevRssi.length, newCoordinates);
+        return [...prevRssi, newPoints];
+      });
+
+
+      //METRICS
+      const metrics = getMetrics(newCoordinates);
+
+
+      // FIND BEST BS
+      let bestBS = "BS1";
+      let maxRSSI = metrics[0].rssi;
+
+
+      for (let i = 1; i < metrics.length; i++) {
+        if (metrics[i].rssi > maxRSSI) {
+          maxRSSI = metrics[i].rssi;
+          bestBS = `BS${i + 1}`;
+        }
+      }
+
+
+      //HANDOFF LOGIC
+      const HYSTERESIS = 2;
+
+
+      const prevIndex = parseInt(servingBS.replace("BS","")) - 1;
+      const prevRSSI = metrics[prevIndex].rssi;
+
+
+      const bestIndex = parseInt(bestBS.replace("BS","")) - 1;
+      const bestRSSI = metrics[bestIndex].rssi;
+
+
+      let newServingBS = servingBS;
+
+
+      if (
+        servingBS !== bestBS &&
+        (bestRSSI > prevRSSI + HYSTERESIS)
+      ) {
+
+
+        newServingBS = bestBS;
+
+
+        // Increment counter
+        setHandoffCount((count) => count + 1);
+
+
+        setHandoffTimes((prev) => [...prev, rssiHistory.length]);
+
+
+        // Store point (avoid duplicates)
+        setHandoffPoints((prevPoints) => {
+          if (prevPoints.length > 0) {
+            const last = prevPoints[prevPoints.length - 1];
+
+
+            if (
+              last.lat === newCoordinates.lat &&
+              last.lng === newCoordinates.lng
+            ) {
+              return prevPoints;
+            }
+          }
+          return [...prevPoints, newCoordinates];
+        });
+      }
+
+
+      // UPDATE SERVING BS
+      setServingBS(newServingBS);
+
+
+      return newCoordinates;
+    });
+  }
+
+return (
+  <div className="min-h-screen bg-slate-900 text-white p-6">
+
+
+    {/* Header */}
+    <div className="text-4xl font-bold text-center mb-8 tracking-wide">
+      📡 Mobile Network Analyzer
+    </div>
+
+
+    {/* Main Section */}
+    <div className="grid grid-cols-2 gap-8">
+
+
+      {/* LEFT SIDE */}
+      <div className="bg-slate-800 rounded-2xl p-6 shadow-lg">
+
+
+        <div className="text-xl font-semibold mb-4 text-center">
+          Serving Area Visualization
+        </div>
+
+
+        <div className="flex gap-6 justify-center items-center">
+
+
+          {/* Graph */}
+          <PositionGraph 
+            coordinates={coordinates} 
+            baseStations={baseStationsCoordinates}
+            handoffPoints={handoffPoints}
+          />
+
+
+
+          {/* Controls */}
+          <div className="flex flex-col gap-6">
+
+
+            <CurrentMobileCoordinates coordinates={coordinates}/>
+            {/* <MoveMobile move={move}/> */}
+
+
+          </div>
+
+
+        </div>
+
+
+        <div className="w-full text-center border border-white-2 p-2 m-4">
+          <HandoffInfo servingBS={servingBS} handoffCount={handoffCount} />
+        </div>
+
+
+      </div>
+
+
+      {/* RIGHT SIDE */}
+     <div className="bg-slate-800 rounded-2xl p-6 shadow-lg flex flex-col items-center justify-center gap-4">
+        <div className="text-xl mb-4">📶 RSSI Graph</div>
+        <RSSIGraph rssiHistory={rssiHistory}  handoffTimes={handoffTimes}/>
+     </div>
+
+
+    </div>
+
+
+    {/* Metrics Section */}
+    <div className="mt-10 bg-slate-800 rounded-2xl p-6 shadow-lg">
+      <div className="text-xl font-semibold mb-4">
+        📊 Signal Metrics
+      </div>
+
+
+      <Metrics coordinates={coordinates}/>
+    </div>
+
+
+  </div>
+);
+
+import {LatLngRange} from '../helpers/05.LatLngRange.js'
+import {normalize} from '../helpers/06.normalize.js' 
+
+
+const range = LatLngRange();
+
+
+function getGraphCoordinates(width, height,padding,coordinates){
+
+
+    const x = padding + normalize(coordinates.lng, range.minLng, range.maxLng) * (width-(2*padding));
+    const y = padding + (1 - normalize(coordinates.lat, range.minLat, range.maxLat)) * (height-(2*padding));
+
+
+    return(
+        {
+            x:x,
+            y:y,
+        }
+    )
+
+
+}
+
+
+export {getGraphCoordinates};
+
+function normalize(val,min,max){
+    if(max == min) return 0;
+    return (val-min)/(max-min);
+}
+
+
+export {normalize}
+
+import { baseStationsCoordinates } from "../01.basestations/01.baseStationCoordinates.js";
+
+
+function LatLngRange(){
+    
+    const maxLat = Math.max(baseStationsCoordinates[0].lat,baseStationsCoordinates[1].lat,baseStationsCoordinates[2].lat);
+    const minLat = Math.min(baseStationsCoordinates[0].lat,baseStationsCoordinates[1].lat,baseStationsCoordinates[2].lat);
+
+
+    const maxLng = Math.max(baseStationsCoordinates[0].lng,baseStationsCoordinates[1].lng,baseStationsCoordinates[2].lng);
+    const minLng = Math.min(baseStationsCoordinates[0].lng,baseStationsCoordinates[1].lng,baseStationsCoordinates[2].lng);
+
+
+    const range = {
+            minLat:minLat,
+            maxLat:maxLat,
+            minLng:minLng,
+            maxLng:maxLng
+        }
+
+
+
+    return range
+
+
+}
+
+
+export {LatLngRange};
+
+
+//This function computes RSSI corresponding to each base station at a particular time instance.
+//Returns final object corresponding to each base station.
+
+
+import {getDistance } from "./01.getDistance.js";
+import {getPathLoss} from "./02.getPathLoss.js"
+
+
+import {baseStationsCoordinates } from "../01.basestations/01.baseStationCoordinates.js";
+// import {currentMobileCoordinates} from "../02.mobilestation/00.currentMobileCoordinates.js"
+
+
+//Import Network Parameters
+import {gt,gr} from "../00.parameters/1.GSM/01.antennaGains.js"
+import {f} from "../00.parameters/1.GSM/02.transmissionFrequency.js"
+
+
+// Loop to iterate through each base station and 
+// compute the corresponding distance using haversine formula.
+// then using distance compute path loss
+// then from path loss compute RSSI.
+
+
+function getRSSIDataPoints(rssiHistoryLength,currentMobileCoordinates){
+
+
+    //Create a object corresponding to the current device.
+    //Add the device id to it.
+
+
+    let rssiVals = [];
+
+
+    //Iterate through each base station and compute RSSI corresponding to each base station.
+    for(let i=0; i<baseStationsCoordinates.length; i++){
+        
+        //Get the coordinates of current base station.
+        let baseStationCoordinates = baseStationsCoordinates[i];
+
+
+        //Get the distance between device-1 and current base stations.
+        let d = getDistance(currentMobileCoordinates,baseStationCoordinates);
+
+
+        //Compute Path Loss
+        let PL = getPathLoss(d,f,gt,gr);
+
+
+        //Get RSSI by 
+        //subtracting path loss from the transmitted power .
+        const RSSI = baseStationCoordinates.tx - PL;
+
+
+        //Add the entry to the device object.
+        rssiVals.push(RSSI);
+
+
+    }
+
+
+    //Get the RSSI values corresponding to each base station.
+    // console.log(rssiVals);
+
+
+    //Add next time stamp.
+    const rssiObj = {
+        time:rssiHistoryLength,
+        BS1:rssiVals[0],
+        BS2:rssiVals[1],
+        BS3:rssiVals[2],
+    }
+
+
+    // console.log("RSSI Object : ",rssiObj);
+
+
+    return rssiObj;
+
+
+}
+
+
+export {getRSSIDataPoints};
+
+//This function computes RSSI corresponding to each base station.
+//Returns final object corresponding to each base station.
+
+
+import {getDistance } from "./01.getDistance.js";
+import {getPathLoss} from "./02.getPathLoss.js"
+
+
+import {baseStationsCoordinates } from "../01.basestations/01.baseStationCoordinates.js";
+// import {currentMobileCoordinates} from "../02.mobilestation/00.currentMobileCoordinates.js"
+
+
+//Import Network Parameters
+import {gt,gr} from "../00.parameters/1.GSM/01.antennaGains.js"
+import {f} from "../00.parameters/1.GSM/02.transmissionFrequency.js"
+
+
+// Loop to iterate through each base station and 
+// compute the corresponding distance using haversine formula.
+// then using distance compute path loss
+// then from path loss compute RSSI.
+
+
+function getMetrics(currentMobileCoordinates){
+
+
+    //Create a object corresponding to the current device.
+    //Add the device id to it.
+
+
+    let receivedPower = [];
+
+
+    for(let i=0; i<baseStationsCoordinates.length; i++){
+        
+        //Get the coordinates of current base station.
+        let baseStationCoordinates = baseStationsCoordinates[i];
+
+
+        //Get the distance between device-1 and current base stations.
+        let d = getDistance(currentMobileCoordinates,baseStationCoordinates);
+
+
+        //Compute Path Loss
+        let PL = getPathLoss(d,f,gt,gr);
+
+
+        //Get RSSI by 
+        //subtracting path loss from the transmitted power .
+        const RSSI = baseStationCoordinates.tx - PL;
+
+
+        //Add the entry to the device object.
+        receivedPower.push({
+            bsCoordinates:baseStationCoordinates,
+            distance: d,
+            pathLoss: PL,
+            rssi: RSSI 
+        })
+
+
+    }
+
+
+    console.log(receivedPower);
+    return receivedPower;
+
+
+}
+
+
+export {getMetrics};
+
+// This function computes the path loss using freespace model for given value of 
+// distance, frequency, transmitter and receiver gain
+
+
+function getPathLoss(d,f,gt,gr){
+
+
+    //If distance become too small then RSSI could become unpractical 
+    // 1 meter is the minimum allowed distance.
+    if (d < 0.001) {
+        d = 0.001;
+    }
+
+
+    //Distance in Meters, f in HZ
+    // const PL = 20*log10(d) + 20*log10(f) - 10*log10(gt*gr) - 147.55;
+
+
+    //Distance in Km, f in Mhz
+    const pathLoss = 20*Math.log10(d) + 20*Math.log10(f) - 10*Math.log10(gt*gr) + 32.44;
+
+
+    // console.log("Distance:", d);
+    // console.log("Frequency:", f);
+    // console.log("pathLoss:", pathLoss);
+
+
+    return pathLoss;
+}
+
+
+export {getPathLoss}
+
+//We will have the base station and device coordinates (Latitude and Longitude);
+//This function returns distance of device from each base station using haversine formula.
+
+
+
+//Convert the Lattitude or Longitude in Degrees.
+function getRadians(degreeVal){
+    const radVal = degreeVal * (Math.PI / 180);
+    return radVal;
+}
+
+
+//Function to compute the heaversine distance based on input coordinates.
+function getDistance(coordinates1,coordinates2){
+
+
+    // Radius of earth in Meters
+    // const R = 6371000;
+
+
+    // // Radius of earth in Km
+    const R = 6371;
+
+
+    //Get the Latitude from the devicesCoordinates.
+    let phi1 = getRadians(coordinates1.lat);
+    let phi2 = getRadians(coordinates2.lat);
+    const delPhi = phi1-phi2
+    
+    //Get the Longitude from the devices.
+    let lambda1 = getRadians(coordinates1.lng);
+    let lambda2 = getRadians(coordinates2.lng);
+    const delLambda = lambda1 - lambda2;
+
+
+    //Term by term split of Haversine formulae;
+    let T1 = Math.pow(Math.sin(delPhi/2),2);
+    let T2 = Math.cos(phi1) * Math.cos(phi2) * Math.pow(Math.sin(delLambda/2),2);
+    let T3 = T1 + T2;
+
+
+    //Haversine Formulae.
+    const d = 2 * R * Math.asin(Math.sqrt(T3));
+    return d;
+}
+
+
+
+export {getDistance};
+
+export default function CurrentMobileCoordinates({ coordinates }) {
+  return (
+    <div className="bg-slate-700 p-4 rounded-xl shadow-md text-sm">
+
+
+      <div className="font-semibold mb-2 text-center">
+        📍 Mobile Position
+      </div>
+
+
+      <div className="space-y-1">
+        <div>Latitude: <span className="text-blue-400">{coordinates.lat}</span></div>
+        <div>Longitude: <span className="text-blue-400">{coordinates.lng}</span></div>
+        <div>
+          Distance: 
+          <span className="text-green-400">
+            {(coordinates.distance * 1000).toFixed(2)} m
+          </span>
+        </div>
+      </div>
+
+
+    </div>
+  );
+}
+
+
+// export default function CurrentMobileCoordinates({coordinates}){
+
+
+//     return(
+
+
+//         <div className="flex flex-row gap-6">
+        
+//             <div className="flex flex-col gap-6 p-4">
+
+
+//                 <div>Lattitude = {coordinates.lat}°</div>
+//                 <div>Longitude = {coordinates.lng}°</div>
+//                 <div>Distance Moved = {((coordinates.distance)*1000).toFixed(2)}m</div>
+
+
+//             </div>
+         
+//         </div>
+
+
+//     )
+
+
+// }
+
+export default function MoveMobile({ move }) {
+  return (
+    <div className="grid grid-cols-3 gap-2 w-40 text-center">
+
+
+      <div></div>
+      <button 
+        onClick={() => move("N")}
+        className="bg-slate-700 hover:bg-blue-500 p-3 rounded-lg transition"
+      >
+        ↑
+      </button>
+      <div></div>
+
+
+      <button 
+        onClick={() => move("W")}
+        className="bg-slate-700 hover:bg-blue-500 p-3 rounded-lg transition"
+      >
+        ←
+      </button>
+
+
+      <div></div>
+
+
+      <button 
+        onClick={() => move("E")}
+        className="bg-slate-700 hover:bg-blue-500 p-3 rounded-lg transition"
+      >
+        →
+      </button>
+
+
+      <div></div>
+      <button 
+        onClick={() => move("S")}
+        className="bg-slate-700 hover:bg-blue-500 p-3 rounded-lg transition"
+      >
+        ↓
+      </button>
+      <div></div>
+
+
+    </div>
+  );
+}
+
+
+// export default function MoveMobile({move}){
+
+
+//     return(
+//     <div className="flex flex-col justify-between w-40 h-40 border rounded-full text-3xl p-2 hover:cursor-pointer">
+
+
+//             <div className="text-center" onClick={()=> move("N")}>
+//                 N
+//             </div>
+
+
+//             <div className="flex justify-between">
+
+
+//                 <div onClick={()=> move("W")}>W</div>
+//                 <div onClick={()=> move("E")}>E</div>
+
+
+//             </div>
+
+
+//             <div className="text-center" onClick={()=> move("S")}>
+//                 S
+//             </div>
+
+
+//     </div>
+//     )
+
+
+// }
+ 
+
+import { getMetrics } from "../helpers/03.getMetrics";
+
+
+export default function Metrics({ coordinates }) {
+
+
+  const metrics = getMetrics(coordinates);
+
+
+  return (
+    <div className="overflow-x-auto">
+
+
+      <table className="w-full text-sm text-center border-collapse">
+
+
+        <thead>
+          <tr className="bg-slate-700">
+            <th className="p-3">Base Station</th>
+            <th>Latitude</th>
+            <th>Longitude</th>
+            <th>Distance (m)</th>
+            <th>Path Loss (dB)</th>
+            <th>RSSI (dBm)</th>
+          </tr>
+        </thead>
+
+
+        <tbody>
+          {metrics.map((m, i) => (
+            <tr 
+              key={i} 
+              className="border-b border-slate-600 hover:bg-slate-700 transition"
+            >
+              <td className="p-2 font-semibold">BS-{i + 1}</td>
+              <td>{m.bsCoordinates.lat}</td>
+              <td>{m.bsCoordinates.lng}</td>
+              <td>{(m.distance * 1000).toFixed(2)}</td>
+              <td>{m.pathLoss.toFixed(2)}</td>
+              <td className="text-green-400 font-semibold">
+                {m.rssi.toFixed(2)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+
+
+      </table>
+
+
+    </div>
+  );
+}
+
+
+// export default function Metrics ({coordinates}){
+    
+//     //Compute distance, rssi and pathloss from each base station (3 bases stations)
+//     const metrics = getMetrics(coordinates);
+
+
+//     return(
+
+
+//         <div className="grid grid-cols-6 ">
+
+
+//             <div>Base Station</div>
+//             <div className="col-span-2">Coordinates</div>
+//             <div>Distance</div>
+//             <div>Path Loss</div>
+//             <div>RSSI</div>
+
+
+
+//             <div></div>
+//             <div>Lattitude</div>
+//             <div>Longitude</div>
+//             <div></div>
+//             <div></div>
+//             <div></div>
+
+
+//             {/* Base Station-1   */}
+//             <div>Base Station-1</div>
+//             <div>{metrics[0].bsCoordinates.lat}</div>
+//             <div>{metrics[0].bsCoordinates.lng}</div>
+//             <div>{((metrics[0].distance)*1000).toFixed(2)} m</div>
+//             <div>{(metrics[0].pathLoss).toFixed(2)} dB</div>
+//             <div>{(metrics[0].rssi).toFixed(2)} dBm</div>
+
+
+//            {/* Base Station-2 */}
+//             <div>Base Station-2</div>
+//             <div>{metrics[1].bsCoordinates.lat}</div>
+//             <div>{metrics[1].bsCoordinates.lng}</div>
+//             <div>{((metrics[1].distance)*1000).toFixed(2)} m</div>
+//             <div>{(metrics[1].pathLoss).toFixed(2)} dB</div>
+//             <div>{(metrics[1].rssi).toFixed(2)} dBm</div>
+
+
+//             {/* Base Station-3 */}
+//             <div>Base Station-3</div>
+//             <div>{metrics[2].bsCoordinates.lat}</div>
+//             <div>{metrics[2].bsCoordinates.lng}</div>
+//             <div>{((metrics[2].distance)*1000).toFixed(2)} m</div>
+//             <div>{(metrics[2].pathLoss).toFixed(2)} dB</div>
+//             <div>{(metrics[2].rssi).toFixed(2)} dBm</div>
+
+
+
+//         </div>
+
+
+//     )
+
+
+// }
+
+export default function HandoffInfo({ servingBS, handoffCount }) {
+  return (
+    <div className="bg-slate-800 text-white p-4 rounded-xl shadow-md text-sm">
+      <div className="font-semibold mb-2 text-center ">
+        📡 Handoff Info
+      </div>
+
+
+      <div>Serving BS: <b>{servingBS}</b></div>
+      <div>Handoff Count: <b>{handoffCount}</b></div>
+    </div>
+  );
+}
+
+import { getGraphCoordinates } from "../helpers/07.getGraphCoordinates.js";
+
+
+export default function PositionGraph({ coordinates, baseStations, handoffPoints }) {
+    
+    const width = 400;
+    const height = 400;
+    const padding = 40;
+
+
+    const mobileCoords = getGraphCoordinates(width,height,padding,coordinates)
+    const mobileX = mobileCoords.x;
+    const mobileY = mobileCoords.y;
+
+
+  return (
+
+
+    <svg width={width} height={height} className="bg-slate-100 rounded-xl shadow-inner">
+      
+        <polygon    
+            points={baseStations.map(bsCoordinates => {
+                
+                const bsCoords = getGraphCoordinates(width,height,padding,bsCoordinates);
+                const x = bsCoords.x;
+                const y = bsCoords.y;
+                return `${x},${y}`;
+                
+            }).join(" ")}
+            
+            fill="none"
+            stroke="black"
+        />
+
+
+        {baseStations.map((bsCoordinates,index)=>{
+            
+            const bsCoords = getGraphCoordinates(width,height,padding,bsCoordinates);
+            const bsX =  bsCoords.x;
+            const bsY =  bsCoords.y;
+
+
+            return(
+
+
+                <g key={index}>
+                    <circle cx={bsX} cy={bsY} r="8" fill="#ef4444" />
+                    <text x={bsX - 20} y={bsY - 12} fontSize="12" fill="#111">BS-{index + 1}</text>
+                </g>
+
+
+            )
+
+
+        })}
+        
+
+
+        {/* Handoff Points */}
+        {handoffPoints?.map((point, index) => {
+            
+            const pt = getGraphCoordinates(width, height, padding, point);
+
+
+            return (
+                <g key={index}>
+                    <circle cx={pt.x} cy={pt.y} r="10" fill="red" opacity="0.2" />
+                    <circle cx={pt.x} cy={pt.y} r="5" fill="red" stroke="black" strokeWidth="1" />
+                    <text x={pt.x + 6} y={pt.y - 6} fontSize="10" fill="red">H</text>
+                </g>
+            );
+        })}
+
+
+
+      {/* Mobile */}
+    
+        <g>
+            <circle cx={mobileX} cy={mobileY} r="7" fill="#3b82f6" />
+            <text x={mobileX - 10} y={mobileY - 12} fontSize="12" fill="#111"> MS </text>
+        </g>
+
+
+    </svg>
+  );
+}
+
+import { LineChart, Line, XAxis, YAxis, Tooltip, Legend } from "recharts";
+import { useState } from "react";
+
+
+export default function RSSIGraph({ rssiHistory, handoffTimes }) {
+
+
+  const visibleData = rssiHistory.slice(-50);
+
+
+  return (
+    <LineChart width={800} height={400} data={visibleData}>
+
+
+      <XAxis dataKey="time" />
+      <YAxis />
+      <Tooltip />
+      <Legend />
+
+
+      <Line 
+        dataKey="BS1" 
+        stroke="red"
+        dot={(props) => {
+          const { cx, cy, payload } = props;
+          if (handoffTimes?.includes(payload.time)) {
+            return <circle cx={cx} cy={cy} r={6} fill="black" />;
+          }
+          return null;
+        }}
+      />
+
+
+      <Line dataKey="BS2" stroke="green" />
+      <Line dataKey="BS3" stroke="blue" />
+
+
+    </LineChart>
+  );
+}
+
+
+// import { LineChart, Line, XAxis, YAxis, Tooltip, Legend } from "recharts";
+// import { useState } from "react";
+
+
+// export default function RSSIGraph({rssiHistory, handoffTimes}){
+
+
+//     return(
+
+
+//          <LineChart width={800} height={400} data = {rssiHistory}>
+
+
+//             <XAxis dataKey={"time"}/>
+//             <YAxis/>
+//             <Tooltip/>
+//             <Legend/>
+
+
+//             <Line 
+//                 dataKey="BS1"
+//                 stroke="red"
+//                 dot={(props) => {
+//                     const { cx, cy, payload } = props;
+
+
+//                     if (handoffTimes?.includes(payload.time)) {
+//                     return <circle cx={cx} cy={cy} r={6} fill="black" />;
+//                     }
+
+
+//                     return null;
+//                 }}
+//             />
+
+
+//             <Line 
+//                 dataKey="BS2"
+//                 stroke="red"
+//                 dot={(props) => {
+//                     const { cx, cy, payload } = props;
+
+
+//                     if (handoffTimes?.includes(payload.time)) {
+//                     return <circle cx={cx} cy={cy} r={6} fill="black" />;
+//                     }
+
+
+//                     return null;
+//                 }}
+//             />
+
+
+//             <Line 
+//                 dataKey="BS3"
+//                 stroke="red"
+//                 dot={(props) => {
+//                     const { cx, cy, payload } = props;
+
+
+//                     if (handoffTimes?.includes(payload.time)) {
+//                     return <circle cx={cx} cy={cy} r={6} fill="black" />;
+//                     }
+
+
+//                     return null;
+//                 }}
+//             />
+
+
+//             {/* <Line dataKey="BS1" dot={false} activeDot={{r:5}} stroke="red" />
+//             <Line dataKey="BS2" dot={false} activeDot={{r:5}} stroke="green" />
+//             <Line dataKey="BS3" dot={false} activeDot={{r:5}} stroke="blue" /> */}
+
+
+//         </LineChart>
+
+
+//     )
+
+
+// }
+
+//This function takes two arguments the lattitude and longitude 
+//and updates the current coordinates based 
+
+
+//It takes three arguments
+// 1. Previous startCoordinates
+// 2. Lattidude Change.
+// 3. Longitude Change.
+
+
+import {getDistance} from '../helpers/01.getDistance'
+
+
+function updateCoordinates(prevCoordinate,latChange,lngChange){
+
+
+    const newCoordinates = {
+        lat: (prevCoordinate.lat + latChange),
+        lng: (prevCoordinate.lng + lngChange),
+    }
+
+
+    const distance = getDistance(prevCoordinate,newCoordinates);
+
+
+    const updatedCoordinate = {
+        lat: (prevCoordinate.lat + latChange),
+        lng: (prevCoordinate.lng + lngChange),
+        distance: (prevCoordinate.distance) + distance
+    }
+
+
+    return updatedCoordinate
+
+
+}
+
+
+export {updateCoordinates};
+
+//Take the current location as the starting coordinates.
+
+
+const startCoordinates = {
+    lat:12.844787168981657,
+    lng: 80.15238061364481,
+    distance : 0
+}
+
+
+export {startCoordinates};
+
+//Take the current location as the starting coordinates.
+
+
+const currentMobileCoordinates = {
+    lat:12.844787168981657,
+    lng: 80.15238061364481
+}
+
+
+export {currentMobileCoordinates};
+
+
+const baseStationsCoordinates = [
+    {
+        id: "BS1",
+        lat: 12.8500,
+        lng: 80.1500,
+        tx: 30 
+    },
+    {
+        id: "BS2",
+        lat: 12.8400,
+        lng: 80.1600,
+        tx: 30
+    },
+    {
+        id: "BS3",
+        lat: 12.8350,
+        lng: 80.1450,
+        tx: 30
+    }
+];
+
+
+export {baseStationsCoordinates};
+
+//Fix the Transmitter and Receiver Antenna Gain as 1.
+const gt = 1;
+const gr = 1;
+
+
+export {gt,gr};
+
+//Fixed Parameters Considering the GSM Technology
+
+
+//F in MHZ
+const f = 900
+
+
+//F in Hz
+// const f = 9 * Math.pow(10,6);
+
+
+export {f}
+
+
+
+This is the current implementation 
+what should i change to make this code working
+
+I will compute rssi and all using node js just want to change the coordinates using stm 32 so i will extract the required things from serial monitor
+
+
+Please suggest what changes can i make
+
+
